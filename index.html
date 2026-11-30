@@ -132,6 +132,7 @@ h1 b{font-weight:600;font-style:normal;color:var(--gold-soft)}
 @media(min-width:560px){
   .puertas{grid-template-columns:repeat(6,1fr);gap:14px}
   .puerta.ancha-movil{grid-column:span 1;aspect-ratio:1/1.15}
+  .puerta.fila-escritorio{grid-column:1/-1;aspect-ratio:auto;min-height:96px}
 }
 .puerta button{
   appearance:none;border:0;background:none;padding:0;margin:0;
@@ -628,7 +629,8 @@ function render() {
     const esNavidad = s.dia === 25, esNochebuena = s.dia === 24, esNochevieja = s.dia === 31;
     const color = COLORES[i % COLORES.length];
     li.className = 'puerta ' + (esNavidad ? 'grande' : esNochebuena ? 'grande nochebuena' : esNochevieja ? 'nochevieja ancha-movil'
-                               : s.dia === 30 || s.dia === 22 || s.dia === 23 ? 'ancha-movil ' + color : color);
+                               : s.dia === 23 ? 'ancha-movil fila-escritorio ' + color
+                               : s.dia === 30 ? 'ancha-movil ' + color : color);
     const ok = disponible(s.dia);
     if (ok) disponiblesPintadas++;
     const ya = ok && abiertas.has(s.dia);
