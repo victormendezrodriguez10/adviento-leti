@@ -447,9 +447,12 @@ h1 b{font-weight:600;font-style:normal;color:var(--gold-soft)}
 const CONFIG = {
   year: 2026,
   hora: 7,                       // hora a la que se abre cada puerta (07:00)
+  horas: { 10: [16, 30] },       // puertas que se abren a otra hora: día → [hora, minuto]
   firma: 'Con todo mi cariño',
 };
 const HORA_TXT = String(CONFIG.hora).padStart(2, '0') + ':00';
+const horaDe = (dia) => CONFIG.horas[dia] || [CONFIG.hora, 0];
+const horaTxt = (dia) => horaDe(dia).map((n) => String(n).padStart(2, '0')).join(':');
 
 const $ = (id) => document.getElementById(id);
 const KEY = 'adviento-abiertas-' + CONFIG.year;
@@ -604,7 +607,7 @@ $('btn-cerrar-sesion').addEventListener('click', () => {
 /* ---------- Calendario ---------- */
 const hoyMedianoche = () => { const t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate()); };
 const fechaDe = (dia) => new Date(CONFIG.year, 11, dia);
-const aperturaDe = (dia) => new Date(CONFIG.year, 11, dia, CONFIG.hora, 0, 0);
+const aperturaDe = (dia) => new Date(CONFIG.year, 11, dia, horaDe(dia)[0], horaDe(dia)[1], 0);
 const disponible = (dia) => preview || new Date() >= aperturaDe(dia);
 const DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
@@ -676,14 +679,14 @@ function actualizarEstado() {
     const hoy = t0.getDate();
     const deHoy = SORPRESAS.find((s) => s.dia === hoy);
     const sig = SORPRESAS.find((s) => !disponible(s.dia));
-    const cuando = !sig ? '' : sig.dia === hoy + 1 ? 'mañana a las ' + HORA_TXT : 'el ' + sig.dia + ' de diciembre';
+    const cuando = !sig ? '' : sig.dia === hoy + 1 ? 'mañana a las ' + horaTxt(sig.dia) : 'el ' + sig.dia + ' de diciembre';
     if (!deHoy || disponible(hoy)) {
       const ult = SORPRESAS.filter((s) => disponible(s.dia)).pop();
       txt = 'Puerta ' + ult.dia + ' abierta. La siguiente, ' + cuando;
     } else {
       const ms = aperturaDe(hoy) - ahora;
       if (ms < 3600e3) { const m = Math.max(1, Math.ceil(ms / 60000)); txt = 'La puerta ' + hoy + ' se abre en ' + m + (m === 1 ? ' minuto' : ' minutos'); }
-      else txt = 'La puerta ' + hoy + ' se abre hoy a las ' + HORA_TXT;
+      else txt = 'La puerta ' + hoy + ' se abre hoy a las ' + horaTxt(hoy);
     }
   }
   $('estado-texto').textContent = txt;
@@ -729,9 +732,10 @@ function alPulsar(s, li) {
     li.classList.remove('tiembla'); void li.offsetWidth; li.classList.add('tiembla');
     vibrar([20, 40, 20]);
     const dias = Math.round((fechaDe(s.dia) - hoyMedianoche()) / 864e5);
-    aviso(dias <= 0 ? 'Esta puerta se abre hoy a las ' + HORA_TXT + '. ¡Ya queda poco!'
-        : dias === 1 ? 'Los elfos la terminan mañana a las ' + HORA_TXT + '. ¡Paciencia!'
-        : 'Los elfos aún no han terminado esta puerta. Se abre el ' + s.dia + ' de diciembre a las ' + HORA_TXT);
+    const hTxt = horaTxt(s.dia);
+    aviso(dias <= 0 ? 'Esta puerta se abre hoy a las ' + hTxt + '. ¡Ya queda poco!'
+        : dias === 1 ? 'Los elfos la terminan mañana a las ' + hTxt + '. ¡Paciencia!'
+        : 'Los elfos aún no han terminado esta puerta. Se abre el ' + s.dia + ' de diciembre a las ' + hTxt);
     return;
   }
   if (!abiertas.has(s.dia)) {
