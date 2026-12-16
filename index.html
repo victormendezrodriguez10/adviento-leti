@@ -306,6 +306,7 @@ h1 b{font-weight:600;font-style:normal;color:var(--gold-soft)}
 .hoja .narra{font-family:var(--display);font-size:1rem;line-height:1.5;max-width:32ch}
 .hoja .narra.capitular::first-letter{font-size:2.9em;font-weight:600;float:left;line-height:.82;padding:4px 7px 0 0;color:var(--red)}
 .hoja .narra.capitular{text-align:left}
+.hoja .voz{font-size:.84rem;padding:9px 16px;margin:4px 0}
 .hoja .tu{font-size:.64rem;letter-spacing:.16em;text-transform:uppercase;font-weight:700;color:var(--ink-soft);margin-top:6px}
 .hoja .nota{font-family:var(--display);font-style:italic;font-size:1.08rem;line-height:1.45;max-width:30ch;white-space:pre-line}
 .hoja .rubrica{font-family:var(--display);font-style:italic;font-size:.82rem;color:var(--ink-soft)}
@@ -452,7 +453,7 @@ h1 b{font-weight:600;font-style:normal;color:var(--gold-soft)}
     <div class="acciones">
       <button type="button" class="boton" id="t-album" hidden>📖 Ver nuestro diciembre</button>
       <button type="button" class="boton" id="t-canjear">Canjear este regalo</button>
-      <button type="button" class="boton secundario" id="t-cerrar">Guardar para luego</button>
+      <button type="button" class="boton secundario" id="t-cerrar">Cerrar</button>
     </div>
   </div>
 </div>
@@ -466,6 +467,7 @@ h1 b{font-weight:600;font-style:normal;color:var(--gold-soft)}
     <button type="button" class="enlace flecha" id="r-sig" aria-label="Página siguiente">›</button>
     <button type="button" class="enlace" id="r-cerrar">Cerrar</button>
   </div>
+  <audio id="r-audio" preload="none"></audio>
 </div>
 
 <div class="velo" id="velo-bienvenida" hidden role="dialog" aria-modal="true" aria-labelledby="b-titulo">
@@ -539,11 +541,17 @@ const idb = {
     catch (e) { return false; }
   },
 };
+/* Une dos juegos de notas día a día: gana la guardada más tarde (n.t); si empatan o no llevan marca, la segunda. */
+function mezclarNotas(a, b) {
+  const r = { ...a };
+  Object.keys(b).forEach((d) => { if (!r[d] || (b[d].t || 0) >= (r[d].t || 0)) r[d] = b[d]; });
+  return r;
+}
 async function cargarAlmacen() {
   const [a, c, n] = await Promise.all([idb.get(KEY), idb.get(KEY_CANJE), idb.get(KEY_NOTAS)]);
   if (Array.isArray(a)) a.forEach((d) => abiertas.add(d));
   if (c && typeof c === 'object') canjeadas = { ...c, ...canjeadas };
-  if (n && typeof n === 'object') notas = { ...n, ...notas };
+  if (n && typeof n === 'object') notas = mezclarNotas(n, notas);
   guardar(); guardarNotas(true);
 }
 function guardar() {
@@ -831,7 +839,6 @@ function pintarCanje() {
   if (fecha) sello.textContent = (navidad ? 'Recibido' : 'Canjeado') + ' · ' + fecha;
   $('t-canjear').hidden = !!fecha;
   $('t-canjear').textContent = navidad ? '¡Regalo recibido!' : 'Canjear este regalo';
-  $('t-cerrar').textContent = fecha ? 'Cerrar' : 'Guardar para luego';
 }
 $('t-canjear').addEventListener('click', () => {
   if (!actual) return;
@@ -845,20 +852,41 @@ $('t-canjear').addEventListener('click', () => {
   confeti(r.left + r.width / 2, r.top + r.height / 2, 60, false); tocar('cascabel'); vibrar(30);
   aviso(actual.dia === 25 ? '¡Feliz Navidad, Leti!' : 'Regalo canjeado. ¡A disfrutarlo!');
 });
-function cerrar() { $('velo').hidden = true; $('t-audio').pause(); }
+function cerrar() { guardarTextoPendiente(); $('velo').hidden = true; $('t-audio').pause(); }
 $('t-cerrar').addEventListener('click', cerrar);
 $('velo').addEventListener('click', (e) => { if (e.target === $('velo')) cerrar(); });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('velo').hidden) cerrar();
-  if (!$('velo-recuerdos').hidden) $('velo-recuerdos').hidden = true;
+  if (!$('velo-recuerdos').hidden) cerrarRecuerdos();
 });
 
-/* ---------- Notas de Leti (texto y foto por día; se guardan al pulsar "Guardar") ---------- */
-let fotoPendiente = null;   /* foto elegida pero aún no guardada */
+/* ---------- Notas de Leti (texto y foto por día; se guardan solos) ----------
+   Lo que se añade se guarda sin pulsar nada; borrar (quitar la foto o vaciar el texto) sí pide pulsar "Guardar". */
+let quitarFoto = false;     /* ha pulsado "Quitar foto" pero aún no "Guardar" */
+let textoTimer = null;      /* texto escrito pendiente de guardarse */
+function guardarNota(dia, cambios) {
+  const n = { ...(notas[dia] || {}), ...cambios };
+  const d = new Date();
+  n.fecha = String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0');
+  n.t = d.getTime();
+  if (!n.foto) delete n.foto;
+  if (!n.texto && !n.foto) delete notas[dia]; else notas[dia] = n;
+  guardarNotas();
+  return !!notas[dia];
+}
+function guardarTextoPendiente() {
+  if (textoTimer === null) return;
+  clearTimeout(textoTimer); textoTimer = null;
+  const texto = $('n-texto').value.trim();
+  if (!actual || !texto || texto === (notas[actual.dia] || {}).texto) return;
+  guardarNota(actual.dia, { texto });
+  $('n-guardado').textContent = quitarFoto ? 'Pulsa Guardar para quitar la foto.' : 'Guardado ✓';
+}
+addEventListener('pagehide', guardarTextoPendiente);
 function pintarNota() {
   const n = notas[actual.dia] || {};
-  fotoPendiente = null;
+  quitarFoto = false;
   $('n-texto').value = n.texto || '';
   pintarFotoNota(n.foto);
   $('n-guardado').textContent = n.texto || n.foto ? (n.fecha ? 'Guardado el ' + n.fecha : 'Guardado ✓') : '';
@@ -869,11 +897,18 @@ function pintarFotoNota(src) {
   $('n-quitar').hidden = !src;
   $('n-anadir').textContent = src ? '📷 Cambiar la foto' : '📷 Añadir una foto';
 }
-$('n-texto').addEventListener('input', () => { $('n-guardado').textContent = 'Sin guardar. Pulsa Guardar cuando termines.'; });
+$('n-texto').addEventListener('input', () => {
+  clearTimeout(textoTimer);
+  textoTimer = setTimeout(guardarTextoPendiente, 700);
+  const borrado = !$('n-texto').value.trim() && (notas[actual.dia] || {}).texto;
+  $('n-guardado').textContent = borrado ? 'Pulsa Guardar para borrar el texto.' : 'Guardando…';
+});
 $('n-anadir').addEventListener('click', () => $('n-archivo').click());
 $('n-archivo').addEventListener('change', () => {
   const f = $('n-archivo').files && $('n-archivo').files[0];
   if (!f || !actual) return;
+  const dia = actual.dia;   /* por si cierra la tarjeta antes de que la foto termine de cargar */
+  const fallo = () => aviso('No se ha podido abrir esa foto. Prueba con otra.');
   const lector = new FileReader();
   lector.onload = () => {
     const img = new Image();
@@ -882,31 +917,32 @@ $('n-archivo').addEventListener('change', () => {
       const c = document.createElement('canvas');
       c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      fotoPendiente = c.toDataURL('image/jpeg', 0.72);
-      pintarFotoNota(fotoPendiente);
-      $('n-guardado').textContent = 'Foto lista. Pulsa Guardar para conservarla.';
+      const foto = c.toDataURL('image/jpeg', 0.72);
+      guardarNota(dia, { foto });
+      aviso('Foto guardada');
+      if (actual.dia !== dia) return;
+      quitarFoto = false;
+      pintarFotoNota(foto);
+      $('n-guardado').textContent = 'Foto guardada ✓';
     };
+    img.onerror = fallo;
     img.src = lector.result;
   };
+  lector.onerror = fallo;
   lector.readAsDataURL(f);
   $('n-archivo').value = '';
 });
 $('n-quitar').addEventListener('click', () => {
-  fotoPendiente = '';   /* cadena vacía = quitar la foto al guardar */
+  quitarFoto = true;
   pintarFotoNota(null);
-  $('n-guardado').textContent = 'Pulsa Guardar para confirmar.';
+  $('n-guardado').textContent = 'Pulsa Guardar para quitar la foto.';
 });
 $('n-guardar').addEventListener('click', () => {
   if (!actual) return;
-  const n = { ...(notas[actual.dia] || {}) };
-  n.texto = $('n-texto').value.trim();
-  if (fotoPendiente === '') delete n.foto; else if (fotoPendiente) n.foto = fotoPendiente;
-  const d = new Date();
-  n.fecha = String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0');
-  if (!n.texto && !n.foto) delete notas[actual.dia]; else notas[actual.dia] = n;
-  guardarNotas();
-  fotoPendiente = null;
-  $('n-guardado').textContent = (n.texto || n.foto) ? 'Guardado ✓' : 'Nota borrada';
+  clearTimeout(textoTimer); textoTimer = null;
+  const queda = guardarNota(actual.dia, { texto: $('n-texto').value.trim(), ...(quitarFoto ? { foto: '' } : {}) });
+  quitarFoto = false;
+  $('n-guardado').textContent = queda ? 'Guardado ✓' : 'Nota borrada';
   aviso('Recuerdo guardado');
   tocar('cascabel');
 });
@@ -939,7 +975,7 @@ $('copia-archivo').addEventListener('change', () => {
       if (d.app !== 'adviento-leti') throw new Error('archivo no válido');
       (d.abiertas || []).forEach((x) => abiertas.add(x));
       canjeadas = { ...canjeadas, ...(d.canjeadas || {}) };
-      notas = { ...notas, ...(d.notas || {}) };
+      notas = mezclarNotas(notas, d.notas || {});
       guardar(); guardarNotas(); render();
       aviso('Copia recuperada: ' + abiertas.size + ' puertas, ' + Object.keys(notas).length + ' recuerdos');
     } catch (e) { aviso('Ese archivo no es una copia del calendario'); }
@@ -973,6 +1009,22 @@ function abrirRecuerdos() {
 }
 /* Las páginas del cuento salen de lo que hay guardado en este móvil: las puertas abiertas, y la foto y el texto que Leti dejó en cada una. */
 let hojasCuento = [], hojaActual = 0;
+/* Audio de cada día dentro del cuento: se para al pasar de página o cerrar. */
+const VOZ_OIR = '🔊 Escuchar el audio', VOZ_PARAR = '⏸️ Pausar el audio';
+let vozDia = 0;
+function pintarVoz() {
+  const suena = !$('r-audio').paused;
+  document.querySelectorAll('.voz').forEach((b) => { b.textContent = suena && +b.dataset.dia === vozDia ? VOZ_PARAR : VOZ_OIR; });
+}
+function alternarVoz(dia) {
+  const a = $('r-audio');
+  if (!a.paused && vozDia === dia) { a.pause(); return; }
+  if (vozDia !== dia) { vozDia = dia; a.src = SORPRESAS.find((s) => s.dia === dia).audio; }
+  a.play().catch((e) => { if (e.name !== 'AbortError') aviso('No se ha podido reproducir el audio'); });
+}
+function pararVoz() { $('r-audio').pause(); vozDia = 0; }   /* la próxima vez empieza desde el principio */
+function cerrarRecuerdos() { pararVoz(); $('velo-recuerdos').hidden = true; }
+['play', 'pause', 'ended'].forEach((t) => $('r-audio').addEventListener(t, pintarVoz));
 function paginasCuento() {
   const dias = SORPRESAS.filter((s) => abiertas.has(s.dia));
   const nFotos = dias.filter((s) => (notas[s.dia] || {}).foto).length, nNotas = dias.filter((s) => (notas[s.dia] || {}).texto).length;
@@ -1000,6 +1052,7 @@ function paginasCuento() {
       '<div class="ico">' + escapar(s.icono) + '</div><h3>' + escapar(s.titulo) + '</h3>' +
       (fotos.length ? '<div class="fotos' + (fotos.length > 1 ? ' dos' : '') + '">' + fotos.map((f) =>
         '<figure class="polaroid"><img src="' + f[0] + '" alt="" draggable="false">' + (f[1] ? '<figcaption>' + f[1] + '</figcaption>' : '') + '</figure>').join('') + '</div>' : '') +
+      (s.audio ? '<button type="button" class="enlace-ink voz" data-dia="' + s.dia + '">' + VOZ_OIR + '</button>' : '') +
       (n.texto
         ? '<p class="tu">Y tú escribiste</p><p class="nota">“' + escapar(n.texto) + '”</p>' + (n.fecha ? '<p class="rubrica">Leti · ' + escapar(n.fecha) + '</p>' : '')
         : '<p class="narra">' + escapar(s.texto) + '</p>') });
@@ -1017,6 +1070,7 @@ function irAHoja(n) {
   const ultima = hojasCuento.length - 1;
   n = Math.max(0, Math.min(ultima, n));
   if (n === hojaActual) return;
+  pararVoz();
   const avanza = n > hojaActual, primera = hojaActual < 0;
   hojaActual = n;
   hojasCuento.forEach((h, i) => {
@@ -1042,6 +1096,8 @@ function irAHoja(n) {
   }, { passive: true });
   libro.addEventListener('click', (e) => {
     if (deslizo) { deslizo = false; return; }
+    const voz = e.target.closest('.voz');
+    if (voz) { alternarVoz(+voz.dataset.dia); return; }
     const r = libro.getBoundingClientRect();
     irAHoja(hojaActual + (e.clientX - r.left < r.width * 0.3 ? -1 : 1));
   });
@@ -1055,7 +1111,7 @@ function irAHoja(n) {
 })();
 $('btn-recuerdos').addEventListener('click', abrirRecuerdos);
 $('t-album').addEventListener('click', () => { cerrar(); abrirRecuerdos(); });
-$('r-cerrar').addEventListener('click', () => { $('velo-recuerdos').hidden = true; });
+$('r-cerrar').addEventListener('click', cerrarRecuerdos);
 
 /* Modo prueba: solo abriendo el enlace con #prueba al final */
 function aplicarPreview() {
@@ -1073,7 +1129,7 @@ $('btn-reiniciar').addEventListener('click', () => {
 
 /* Al volver a la app (por ejemplo a las 07:05), refresca puertas y avisos */
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { pararMusica(); return; }
+  if (document.hidden) { guardarTextoPendiente(); pararMusica(); return; }
   if (TOTAL) { render(); programarAviso(); sonarMusica(); }
 });
 
@@ -1162,14 +1218,16 @@ $('btn-sonido').addEventListener('click', async () => {
 const musica = new Audio('theme.mp3');
 musica.loop = true; musica.preload = 'none'; musica.setAttribute('playsinline', '');
 function sonarMusica() {
-  if (!sonido || !TOTAL || document.hidden || !$('t-audio').paused) return;
+  if (!sonido || !TOTAL || document.hidden || !$('t-audio').paused || !$('r-audio').paused) return;
   if (musica.paused) musica.play().catch(() => {});
 }
 function pararMusica() { musica.pause(); }
 document.addEventListener('pointerdown', sonarMusica, true);
-$('t-audio').addEventListener('play', pararMusica);
-$('t-audio').addEventListener('pause', sonarMusica);
-$('t-audio').addEventListener('ended', sonarMusica);
+['t-audio', 'r-audio'].forEach((id) => {
+  $(id).addEventListener('play', pararMusica);
+  $(id).addEventListener('pause', sonarMusica);
+  $(id).addEventListener('ended', sonarMusica);
+});
 
 /* ---------- Confeti ---------- */
 const cCanvas = $('confeti'), cctx = cCanvas.getContext('2d');
