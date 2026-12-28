@@ -1085,10 +1085,11 @@ function ajustarCuento() {
     c.classList.remove('ajustada', 'larga'); c.style.removeProperty('--f'); c.style.removeProperty('--g');
     if (cabe()) return;
     c.classList.add('ajustada');
-    for (const [f, g] of [[1, 1], [.95, .95], [.9, .9], [.86, .85], [.82, .8], [.78, .75], [.75, .7], [.75, .6], [.75, .5], [.72, .45], [.72, .38]]) {
+    for (const [f, g] of [[1, 1], [.95, .95], [.9, .9], [.86, .85], [.82, .8], [.78, .75], [.75, .7], [.75, .6], [.75, .5], [.72, .45], [.72, .38], [.7, .36], [.68, .34]]) {
       c.style.setProperty('--f', f); c.style.setProperty('--g', g);
       if (cabe()) return;
     }
+    c.style.setProperty('--f', .72); c.style.setProperty('--g', .38);   /* si ni así cabe, vuelve a un tamaño cómodo de leer */
     c.classList.add('larga');   /* difumina el borde de abajo: se ve que el texto sigue */
   });
 }
