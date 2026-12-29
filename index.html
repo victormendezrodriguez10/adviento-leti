@@ -1001,20 +1001,71 @@ function pintarAlbum() {
 function abrirRecuerdos() {
   pintarAlbum();
   if (!albumAbierto()) { aviso('El álbum de recuerdos se abre en Nochevieja, con la última puerta'); return; }
+  $('velo-recuerdos').hidden = false;
+  maquetarCuento(0);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => maquetarCuento());
+  $('r-sig').focus({ preventScroll: true });
+}
+/* Pinta las hojas del libro. Cada hoja recuerda de qué página del cuento sale (data-pag), porque una página con mucho texto se reparte en varias hojas. */
+function montarCuento(paginas) {
   const libro = $('r-libro');
-  const paginas = paginasCuento();
   libro.innerHTML = paginas.map((p, i) =>
-    '<div class="hoja' + (p.clase ? ' ' + p.clase : '') + '" style="--i:' + i + ';z-index:' + (paginas.length - i) + '">' +
-      '<div class="cara"><div class="cont">' + p.html + '</div>' + (i ? '<span class="folio">' + i + '</span>' : '') + '</div>' +
+    '<div class="hoja' + (p.clase ? ' ' + p.clase : '') + '" data-pag="' + p.pag + '" style="--i:' + i + ';z-index:' + (paginas.length - i) + '">' +
+      '<div class="cara"><div class="cont"' + (p.fija ? ' data-f="' + p.fija[0] + '" data-g="' + p.fija[1] + '"' : '') + '>' + p.html + '</div>' + (i ? '<span class="folio">' + i + '</span>' : '') + '</div>' +
       '<div class="dorso"></div>' +
     '</div>').join('');
   hojasCuento = [...libro.children];
   hojaActual = -1;
-  irAHoja(0);
-  $('velo-recuerdos').hidden = false;
-  ajustarCuento();
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(ajustarCuento);
-  $('r-sig').focus({ preventScroll: true });
+}
+/* Monta el libro entero. Si lo que escribió Leti en un día no cabe en su página con una letra cómoda, sigue en la página siguiente
+   (como en un libro de verdad), para que no haya que desplazar nada dentro de la hoja. */
+let tamLibro = '';
+function maquetarCuento(pag) {
+  if ($('velo-recuerdos').hidden) return;
+  if (pag === undefined) pag = hojasCuento[hojaActual] ? +hojasCuento[hojaActual].dataset.pag : 0;
+  const paginas = paginasCuento().map((p, i) => ({ ...p, pag: i }));
+  montarCuento(paginas); ajustarCuento();
+  const repartidas = []; let partida = false;
+  paginas.forEach((p, i) => {
+    const c = hojasCuento[i].querySelector('.cont');
+    const pequena = c.classList.contains('larga') || (c.classList.contains('ajustada') && +c.style.getPropertyValue('--f') < .8);
+    if (p.texto && pequena) { repartidas.push(...partirPagina(p, c)); partida = true; } else repartidas.push(p);
+  });
+  if (partida) { montarCuento(repartidas); ajustarCuento(); }
+  const r = $('r-libro').getBoundingClientRect();
+  tamLibro = Math.round(r.width) + 'x' + Math.round(r.height);
+  const destino = hojasCuento.findIndex((h) => +h.dataset.pag === pag);
+  irAHoja(Math.max(0, destino));
+}
+/* Reparte el texto de una página en varias hojas, midiendo en la propia hoja cuántas palabras caben en cada una. */
+function partirPagina(p, c) {
+  const t = p.texto.match(/\S+\s*/g) || [];
+  const cabe = () => c.scrollHeight <= c.clientHeight + 1;
+  const nota = (a, b) => '<p class="nota">' + (a ? '…' : '“') + escapar(t.slice(a, b).join('').trim()) + (b < t.length ? '…' : '”') + '</p>' + (b < t.length ? '' : p.pie);
+  const medir = (a, cabeza, fija) => {   /* cuántas palabras caben desde la a */
+    c.classList.remove('larga'); c.classList.add('ajustada');
+    c.style.setProperty('--f', fija[0]); c.style.setProperty('--g', fija[1]);
+    let lo = a, hi = t.length;
+    while (lo < hi) {
+      const m = Math.ceil((lo + hi) / 2);
+      c.innerHTML = cabeza + nota(a, m);
+      if (cabe()) lo = m; else hi = m - 1;
+    }
+    return lo;
+  };
+  const hojas = [];
+  /* Primera hoja: la cabecera del día con sus fotos y el principio del texto. Si casi no cabe texto, las fotos se hacen más pequeñas. */
+  let fija, b = 0;
+  for (fija of [[.92, .8], [.9, .6], [.88, .45]]) { b = medir(0, p.cabeza, fija); if (b >= Math.min(18, t.length)) break; }
+  if (!b) b = 1;
+  /* Hojas siguientes: solo texto, hasta acabar. */
+  const sigue = [.95, 1], cortes = [0, b];
+  while (b < t.length) { b = Math.max(b + 1, medir(b, p.sigue, sigue)); cortes.push(b); }
+  /* Que la última hoja no se quede con cuatro palabras sueltas: se trae algunas de la anterior. */
+  const n = cortes.length;
+  if (n > 2 && t.length - cortes[n - 2] < 14) cortes[n - 2] = t.length - Math.max(14, Math.round((t.length - cortes[n - 3]) * .35));
+  for (let i = 1; i < n; i++) hojas.push({ pag: p.pag, fija: i === 1 ? fija : sigue, html: (i === 1 ? p.cabeza : p.sigue) + nota(cortes[i - 1], cortes[i]) });
+  return hojas;
 }
 /* Las páginas del cuento salen de lo que hay guardado en este móvil: las puertas abiertas, y la foto y el texto que Leti dejó en cada una. */
 let hojasCuento = [], hojaActual = 0;
@@ -1056,15 +1107,20 @@ function paginasCuento() {
     const n = notas[s.dia] || {};
     const semana = new Date(CONFIG.year, 11, s.dia).toLocaleDateString('es-ES', { weekday: 'long' });
     const fotos = [[s.foto, ''], [n.foto, 'tu foto ♥']].filter((f) => f[0]);
-    pags.push({ html:
-      '<p class="fecha">' + escapar(semana) + ', ' + s.dia + ' de diciembre</p>' +
+    const fecha = escapar(semana) + ', ' + s.dia + ' de diciembre';
+    const cabeza =
+      '<p class="fecha">' + fecha + '</p>' +
       '<div class="ico">' + escapar(s.icono) + '</div><h3>' + escapar(s.titulo) + '</h3>' +
       (fotos.length ? '<div class="fotos' + (fotos.length > 1 ? ' dos' : '') + '">' + fotos.map((f) =>
         '<figure class="polaroid"><img src="' + f[0] + '" alt="" draggable="false">' + (f[1] ? '<figcaption>' + f[1] + '</figcaption>' : '') + '</figure>').join('') + '</div>' : '') +
-      (s.audio ? '<button type="button" class="enlace-ink voz" data-dia="' + s.dia + '">' + VOZ_OIR + '</button>' : '') +
-      (n.texto
-        ? '<p class="tu">Y tú escribiste</p><p class="nota">“' + escapar(n.texto) + '”</p>' + (n.fecha ? '<p class="rubrica">Leti · ' + escapar(n.fecha) + '</p>' : '')
-        : '<p class="narra">' + escapar(s.texto) + '</p>') });
+      (s.audio ? '<button type="button" class="enlace-ink voz" data-dia="' + s.dia + '">' + VOZ_OIR + '</button>' : '');
+    if (n.texto) {
+      const pie = n.fecha ? '<p class="rubrica">Leti · ' + escapar(n.fecha) + '</p>' : '';
+      const tu = '<p class="tu">Y tú escribiste</p>';
+      pags.push({ html: cabeza + tu + '<p class="nota">“' + escapar(n.texto) + '”</p>' + pie,
+        cabeza: cabeza + tu, texto: n.texto, pie,
+        sigue: '<p class="fecha">' + fecha + '</p><p class="tu">' + escapar(s.titulo) + ' · sigue</p>' });
+    } else pags.push({ html: cabeza + '<p class="narra">' + escapar(s.texto) + '</p>' });
   });
   pags.push({ html:
     '<div class="centro" style="display:grid;gap:16px;justify-items:center">' +
@@ -1076,13 +1132,18 @@ function paginasCuento() {
   return pags;
 }
 /* Si el contenido no cabe en la página, reduce poco a poco la letra y las fotos hasta que quepa entero.
-   Con una nota larguísima se queda en el mínimo legible y la página se puede desplazar. */
+   Si es un texto de Leti y aun así quedaría muy pequeño, maquetarCuento lo reparte en varias hojas. */
 function ajustarCuento() {
   if ($('velo-recuerdos').hidden) return;
   hojasCuento.forEach((h) => {
     const c = h.querySelector('.cont');
     const cabe = () => c.scrollHeight <= c.clientHeight + 1;
     c.classList.remove('ajustada', 'larga'); c.style.removeProperty('--f'); c.style.removeProperty('--g');
+    if (c.dataset.f) {   /* hoja de un texto repartido: su tamaño ya está medido */
+      c.classList.add('ajustada'); c.style.setProperty('--f', c.dataset.f); c.style.setProperty('--g', c.dataset.g);
+      if (!cabe()) c.classList.add('larga');
+      return;
+    }
     if (cabe()) return;
     c.classList.add('ajustada');
     for (const [f, g] of [[1, 1], [.95, .95], [.9, .9], [.86, .85], [.82, .8], [.78, .75], [.75, .7], [.75, .6], [.75, .5], [.72, .45], [.72, .38], [.7, .36], [.68, .34]]) {
@@ -1093,7 +1154,11 @@ function ajustarCuento() {
     c.classList.add('larga');   /* difumina el borde de abajo: se ve que el texto sigue */
   });
 }
-addEventListener('resize', ajustarCuento);
+addEventListener('resize', () => {   /* si cambia el tamaño del libro (girar el móvil), se vuelve a repartir el texto sin perder la página */
+  if ($('velo-recuerdos').hidden) return;
+  const r = $('r-libro').getBoundingClientRect();
+  if (Math.round(r.width) + 'x' + Math.round(r.height) !== tamLibro) maquetarCuento();
+});
 function irAHoja(n) {
   const ultima = hojasCuento.length - 1;
   n = Math.max(0, Math.min(ultima, n));
